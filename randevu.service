@@ -1,0 +1,16 @@
+[Unit]
+Description=Akdeniz Dermatoloji randevu takipcisi
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=randevu
+WorkingDirectory=/opt/randevu
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/randevu/venv/bin/python /opt/randevu/monitor.py
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target
