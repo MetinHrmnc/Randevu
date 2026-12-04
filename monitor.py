@@ -109,7 +109,8 @@ def parse_week(thead: str, tbody: str) -> tuple[list[tuple[str, str]], int]:
     return free, total
 
 
-def check_poliklinik(birim_id: int) -> tuple[list[tuple[str, str]], int]:
+def check_poliklinik(birim_id: int, dept_id: int = DERMATOLOJI_ID,
+                     weeks: int = WEEKS) -> tuple[list[tuple[str, str]], int]:
     s = requests.Session()
     s.headers.update({"User-Agent": UA, "X-Requested-With": "XMLHttpRequest",
                       "Accept-Language": "tr-TR,tr;q=0.9"})
@@ -128,11 +129,11 @@ def check_poliklinik(birim_id: int) -> tuple[list[tuple[str, str]], int]:
         return r.text
 
     post("/Step01/Operation", {"param": RANDEVU_TIPI}, get("/"))
-    post("/Step02/Operation", {"param": DERMATOLOJI_ID}, get("/2"))
+    post("/Step02/Operation", {"param": dept_id}, get("/2"))
     post("/Step03/Operation", {"BirimID": birim_id, "PersonelID": 0}, get("/3"))
     h4 = get("/4")
     free, total = [], 0
-    for w in range(WEEKS):
+    for w in range(weeks):
         j = post("/Step04/OperationWeek", {"WeekNumber": w}, h4)
         f, t = parse_week(j.get("IsData", ""), j.get("IsTbodyData", ""))
         free += f
@@ -237,6 +238,25 @@ def run_ci() -> int:
     return 0 if had_success else 1
 
 
+def run_live_slot_test() -> int:
+    """Hastanedeki gerçek açık bir poliklinik (Aile Hekimliği) üzerinden uçtan uca ayrıştırıcı + bildirim testi."""
+    free, total = check_poliklinik(birim_id=280, dept_id=208, weeks=2)
+    uniq = list(dict.fromkeys(f"Aile Hekimliği (TEST) | {d} | {t}" for d, t in free))
+    log.info("Canlı test (Aile Hekimliği): %d/%d boş slot (%d saat dilimi)", len(free), total, len(uniq))
+    if not uniq:
+        log.warning("Aile Hekimliği'nde ilk 2 haftada boş slot bulunamadı.")
+        return 1
+    body = "\n".join(uniq[:8]) + (f"\n... +{len(uniq) - 8} saat dilimi daha" if len(uniq) > 8 else "")
+    ok = notify(
+        f"[TEST] Gerçek Boş Slot Doğrulandı ({len(uniq)} saat)",
+        body + "\n\n(Aile Hekimliği üzerinden canlı ayrıştırıcı testi başarılı ✅)",
+        priority="urgent",
+        tags="white_check_mark,hospital",
+        click=BOOK_URL,
+    )
+    return 0 if ok else 1
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s",
                         stream=sys.stdout)
@@ -244,6 +264,8 @@ def main() -> None:
         ok = notify("Randevu takipçisi test", "Bildirimler çalışıyor ✅", tags="white_check_mark")
         print("Gönderildi" if ok else "Gönderilemedi")
         sys.exit(0 if ok else 1)
+    if "--live-slot-test" in sys.argv:
+        sys.exit(run_live_slot_test())
     if "--ci" in sys.argv:
         sys.exit(run_ci())
     if "--once" in sys.argv:

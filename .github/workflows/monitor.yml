@@ -2,12 +2,22 @@ name: Randevu Takip
 
 on:
   schedule:
-    # GitHub Actions izin verilen en sık cron aralığı: her 5 dakikada bir
-    - cron: "*/5 * * * *"
+    # Yedek saatlik zamanlayıcı (asıl 5 dakikalık dakik tetikleme cron-job.org -> workflow_dispatch ile yapılır)
+    - cron: "17 * * * *"
   workflow_dispatch:
     inputs:
+      cycles:
+        description: "Kontrol tur sayısı (cron-job için 4, hızlı tek kontrol için 1)"
+        required: false
+        type: string
+        default: "4"
       test_notify:
-        description: "Telefona ek test bildirimi gönder"
+        description: "Telefona basit test bildirimi gönder"
+        required: false
+        type: boolean
+        default: false
+      live_slot_test:
+        description: "Gerçek açık poliklinikle (Aile Hekimliği) uçtan uca boş slot testi yap"
         required: false
         type: boolean
         default: false
@@ -32,10 +42,8 @@ jobs:
       WEEKS: ${{ vars.WEEKS || '6' }}
       RANDEVU_TIPI: ${{ vars.RANDEVU_TIPI || '1' }}
       HEARTBEAT_HOURS: ${{ vars.HEARTBEAT_HOURS || '24' }}
-      # Zamanlayıcıda her tetiklemede ~55 sn arayla 4 tur döner (~dakikada 1 kontrol);
-      # elle başlatıldığında hızlı doğrulama için 1 tur çalışır.
-      CI_CYCLES: ${{ github.event_name == 'workflow_dispatch' && '1' || (vars.CI_CYCLES || '4') }}
-      CI_INTERVAL: ${{ vars.CI_INTERVAL || '50' }}
+      CI_CYCLES: ${{ (inputs.test_notify == true || inputs.live_slot_test == true) && '1' || inputs.cycles || vars.CI_CYCLES || '4' }}
+      CI_INTERVAL: ${{ vars.CI_INTERVAL || '45' }}
 
     steps:
       - name: Depoyu çek
@@ -47,6 +55,10 @@ jobs:
       - name: Test bildirimi (isteğe bağlı)
         if: ${{ inputs.test_notify == true }}
         run: python3 monitor.py --test-notify
+
+      - name: Gerçek açık poliklinik testi (isteğe bağlı)
+        if: ${{ inputs.live_slot_test == true }}
+        run: python3 monitor.py --live-slot-test
 
       - name: Randevuları kontrol et
         run: python3 monitor.py --ci
